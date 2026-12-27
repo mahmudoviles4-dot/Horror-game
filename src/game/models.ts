@@ -105,7 +105,6 @@ export function buildPlayerRig(
   speakingRing.position.y = 0.04;
   group.add(speakingRing);
 
-  // Subtle character accent beacon on shoulder/pack height so teammates stay readable
   const flashlightLight = new THREE.SpotLight(0xfff0cc, 18, 24, Math.PI / 5.4, 0.55, 1.5);
   flashlightLight.position.set(0.24, 1.38, 0.35);
   const flashlightTarget = new THREE.Object3D();
@@ -148,7 +147,7 @@ export function buildPlayerRig(
     },
   };
 
-  // Load real rigged PBR human model (Three.js official Soldier.glb with Idle/Walk/Run)
+  // Real rigged PBR human model (Three.js official Soldier.glb with Idle/Walk/Run)
   void spawnGlbInstance('player_soldier', {
     targetHeight: 1.82,
     rotY: Math.PI, // Soldier.glb natively faces -Z -> rotate to +Z to match flashlight/nameTag
@@ -253,7 +252,6 @@ export function buildMonsterModel(
         }
         rig.mixer.update(dt);
       } else if (rig.modelRoot) {
-        // Subtle eerie stalking bob/sway for static high-detail horror GLB (The Watcher)
         const speed = aiState === 'chase' ? 6.2 : 2.1;
         rig.modelRoot.position.y = Math.abs(Math.sin(elapsedSec * speed)) * 0.08;
         rig.modelRoot.rotation.z = Math.sin(elapsedSec * speed * 0.5) * 0.055;
@@ -268,12 +266,14 @@ export function buildMonsterModel(
     receiveShadow: true,
     tintHex:
       type === 'watcher'
-        ? '#1a1516'
+        ? '#261c1d'
         : type === 'crawler'
-          ? '#2a1d19'
-          : '#384145',
+          ? '#3b251f'
+          : '#435057',
+    tintStrength: 0.32,
+    roughnessOverride: type === 'crawler' ? 0.38 : 0.48,
     emissiveHex: auraColor,
-    emissiveIntensity: type === 'watcher' ? 0.14 : 0.1,
+    emissiveIntensity: type === 'watcher' ? 0.16 : 0.12,
   }).then((loaded) => {
     if (!loaded) return;
     rig.modelRoot = loaded.object;
@@ -287,7 +287,8 @@ export function buildMonsterModel(
       if (idleClip) rig.actions.idle = mixer.clipAction(idleClip);
       if (walkClip) rig.actions.walk = mixer.clipAction(walkClip);
       if (attackClip) rig.actions.attack = mixer.clipAction(attackClip);
-      const initial = rig.actions.walk || rig.actions.idle || mixer.clipAction(loaded.animations[0]);
+      const initial =
+        rig.actions.walk || rig.actions.idle || mixer.clipAction(loaded.animations[0]);
       initial.play();
       rig.mixer = mixer;
       rig.hasClips = true;
@@ -302,40 +303,44 @@ export function buildGeneratorModel(
   enableShadows: boolean,
 ): { group: THREE.Group; beacon: THREE.Mesh; beaconLight: THREE.PointLight } {
   const group = new THREE.Group();
-  group.add(makeContactShadow(textures.contactShadow, 1.55));
-
-  // Concrete pad base
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(2.3, 0.22, 1.5),
-    new THREE.MeshStandardMaterial({ map: textures.concrete, roughness: 0.9 }),
-  );
-  base.position.y = 0.11;
-  base.receiveShadow = true;
-  group.add(base);
+  group.add(makeContactShadow(textures.contactShadow, 1.8));
 
   const beacon = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.11, 0.12, 0.22, 10),
+    new THREE.SphereGeometry(0.14, 14, 12),
     new THREE.MeshStandardMaterial({
       color: '#ff3a28',
       emissive: '#ff2214',
-      emissiveIntensity: 1.7,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
     }),
   );
-  beacon.position.set(0.35, 1.95, 0);
+  beacon.position.set(0.3, 2.05, 0);
 
-  const beaconLight = new THREE.PointLight(0xff3824, 3.6, 10);
-  beaconLight.position.set(0.35, 2.2, 0.25);
+  const beaconLight = new THREE.PointLight(0xff3824, 4.0, 11);
+  beaconLight.position.set(0.3, 2.25, 0.25);
 
   group.add(beacon, beaconLight);
 
+  // Real CC0 diesel generator GLB + fuel propane cylinder beside it
   void spawnGlbInstance('prop_generator', {
-    targetHeight: 1.68,
+    targetHeight: 1.85,
     castShadow: enableShadows,
     receiveShadow: true,
     tintHex: '#524b42',
+    tintStrength: 0.22,
   }).then((loaded) => {
     if (!loaded) return;
-    loaded.object.position.y = 0.22;
+    group.add(loaded.object);
+  });
+
+  void spawnGlbInstance('prop_propane', {
+    targetHeight: 0.92,
+    castShadow: enableShadows,
+    receiveShadow: true,
+  }).then((loaded) => {
+    if (!loaded) return;
+    loaded.object.position.set(-1.35, 0, 0.25);
+    loaded.object.rotation.y = 0.6;
     group.add(loaded.object);
   });
 
@@ -346,59 +351,65 @@ export function buildDoorModel(
   width: number,
   height: number,
   isExit: boolean,
-  textures: ProceduralTextureSet,
+  _textures: ProceduralTextureSet,
 ): { group: THREE.Group; leafPivot: THREE.Group; indicator: THREE.Mesh } {
   const group = new THREE.Group();
+
+  // Sleek cylindrical steel hinge posts so frame doesn't look like raw cubes
   const frameMat = new THREE.MeshStandardMaterial({
-    color: '#22262a',
-    roughness: 0.55,
+    color: isExit ? '#2c3238' : '#25292d',
+    roughness: 0.45,
     metalness: 0.72,
   });
-  const doorMat = new THREE.MeshStandardMaterial({
-    map: isExit ? textures.hazardStripe : textures.rustMetal,
-    color: isExit ? 0xd9c2a2 : 0x8b959e,
-    roughness: 0.52,
-    metalness: 0.62,
-  });
-
-  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.24, height, 0.36), frameMat);
-  postL.position.set(-width / 2 - 0.12, height / 2, 0);
-  const postR = postL.clone();
-  postR.position.x = width / 2 + 0.12;
-  const header = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 0.48, 0.26, 0.4),
-    frameMat,
-  );
-  header.position.set(0, height + 0.13, 0);
+  const postGeo = new THREE.CylinderGeometry(0.11, 0.13, height + 0.12, 12);
+  const postL = new THREE.Mesh(postGeo, frameMat);
+  postL.position.set(-width / 2 - 0.08, (height + 0.12) / 2, 0);
+  const postR = new THREE.Mesh(postGeo, frameMat);
+  postR.position.set(width / 2 + 0.08, (height + 0.12) / 2, 0);
+  group.add(postL, postR);
 
   const leafPivot = new THREE.Group();
   leafPivot.position.set(-width / 2, 0, 0);
-  const leaf = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.14), doorMat);
-  leaf.position.set(width / 2, height / 2, 0);
-  const handle = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.08, 0.26),
-    new THREE.MeshStandardMaterial({ color: '#8f98a0', roughness: 0.25, metalness: 0.9 }),
-  );
-  handle.position.set(width - 0.35, 1.15, 0);
-  leafPivot.add(leaf, handle);
+  group.add(leafPivot);
 
+  // Real 3D GLB Door model (double sci-fi bulkhead for exit, single wooden/sci-fi door for rooms)
+  const doorModelId: GlbModelId = isExit ? 'prop_scifi_door_double' : 'env_scifi_door';
+  void spawnGlbInstance(doorModelId, {
+    fitBox: { x: width, y: height, z: 0.28 },
+    pivotLeftEdge: true,
+    castShadow: true,
+    receiveShadow: true,
+    tintHex: isExit ? '#6a4b32' : '#4b555c',
+    tintStrength: isExit ? 0.35 : 0.25,
+  }).then((loaded) => {
+    if (!loaded) return;
+    leafPivot.add(loaded.object);
+  });
+
+  // Glowing lock status lamp above doorway
   const indicator = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 10, 10),
+    new THREE.SphereGeometry(0.12, 12, 10),
     new THREE.MeshStandardMaterial({
       color: '#ff3a28',
       emissive: '#ff2414',
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
     }),
   );
-  indicator.position.set(0, height + 0.16, 0.26);
+  indicator.position.set(0, height + 0.25, 0.22);
 
-  const keypad = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 0.32, 0.08),
-    new THREE.MeshStandardMaterial({ color: '#1a2229', roughness: 0.4, metalness: 0.6 }),
-  );
-  keypad.position.set(width / 2 + 0.36, 1.35, 0.12);
+  // Real compact console next to doorway instead of a BoxGeometry keypad
+  void spawnGlbInstance('prop_console', {
+    targetHeight: 1.25,
+    castShadow: false,
+    receiveShadow: true,
+  }).then((loaded) => {
+    if (!loaded) return;
+    loaded.object.position.set(width / 2 + 0.65, 0, 0.35);
+    group.add(loaded.object);
+  });
 
-  group.add(postL, postR, header, leafPivot, indicator, keypad);
+  group.add(indicator);
   return { group, leafPivot, indicator };
 }
 
@@ -407,22 +418,22 @@ export function buildTerminalModel(textures: ProceduralTextureSet): {
   screen: THREE.Mesh;
 } {
   const group = new THREE.Group();
-  group.add(makeContactShadow(textures.contactShadow, 1.15));
+  group.add(makeContactShadow(textures.contactShadow, 1.2));
 
   const screen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 0.14, 0.12),
+    new THREE.SphereGeometry(0.11, 12, 10),
     new THREE.MeshStandardMaterial({
       color: '#1b3528',
       emissive: '#d9822b',
-      emissiveIntensity: 1.1,
-      roughness: 0.2,
+      emissiveIntensity: 1.8,
+      roughness: 0.18,
     }),
   );
-  screen.position.set(0, 1.85, 0);
+  screen.position.set(0, 1.9, 0);
   group.add(screen);
 
   void spawnGlbInstance('prop_computer', {
-    targetHeight: 1.65,
+    targetHeight: 1.72,
     castShadow: true,
     receiveShadow: true,
   }).then((loaded) => {
@@ -440,8 +451,7 @@ export function buildAbandonedCar(
   const g = new THREE.Group();
   g.add(makeContactShadow(textures.contactShadow, 2.5));
 
-  // Faint headlights glow
-  const headGlow = new THREE.PointLight(0xffe0a3, 3.0, 9);
+  const headGlow = new THREE.PointLight(0xffe0a3, 3.4, 10);
   headGlow.position.set(0, 1.0, 2.6);
   g.add(headGlow);
 
@@ -465,13 +475,19 @@ export function buildGargoyleStatue(
   height = 2.4,
 ): THREE.Group {
   const g = new THREE.Group();
-  g.add(makeContactShadow(textures.contactShadow, 1.1));
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(1.4, 0.85, 1.4),
-    new THREE.MeshStandardMaterial({ map: textures.concrete, roughness: 0.88 }),
-  );
-  plinth.position.y = 0.425;
-  g.add(plinth);
+  g.add(makeContactShadow(textures.contactShadow, 1.15));
+
+  // Real carved stone broken column as the pedestal (no BoxGeometry plinth!)
+  void spawnGlbInstance('prop_column_stone', {
+    targetHeight: 1.05,
+    castShadow: true,
+    receiveShadow: true,
+    tintHex: '#464a4d',
+    tintStrength: 0.25,
+  }).then((loaded) => {
+    if (!loaded) return;
+    g.add(loaded.object);
+  });
 
   void spawnGlbInstance('monster_gargoyle', {
     targetHeight: height,
@@ -480,7 +496,7 @@ export function buildGargoyleStatue(
     tintHex: '#3c4044',
   }).then((loaded) => {
     if (!loaded) return;
-    loaded.object.position.y = 0.85;
+    loaded.object.position.y = 0.92;
     g.add(loaded.object);
   });
   return g;
@@ -490,49 +506,48 @@ export function buildWorldItemModel(kind: ItemKind): THREE.Group {
   const g = new THREE.Group();
   let glowColor = 0xd9822b;
   let glbId: GlbModelId = 'prop_doc';
-  let targetMax = 0.62;
+  let targetMax = 0.64;
 
   if (kind === 'battery') {
     glowColor = 0xf2c94c;
     glbId = 'prop_battery';
-    targetMax = 0.56;
+    targetMax = 0.58;
   } else if (kind === 'medkit') {
     glowColor = 0x52c48c;
     glbId = 'prop_medkit';
-    targetMax = 0.68;
+    targetMax = 0.72;
   } else if (kind === 'water') {
     glowColor = 0x62b0d9;
     glbId = 'prop_water';
-    targetMax = 0.58;
+    targetMax = 0.6;
   } else if (kind === 'ration') {
     glowColor = 0xc9a063;
     glbId = 'prop_ration';
-    targetMax = 0.5;
+    targetMax = 0.54;
   } else if (kind === 'key') {
     glowColor = 0xf2c94c;
     glbId = 'prop_key';
-    targetMax = 0.58;
+    targetMax = 0.62;
   } else if (kind === 'fuse') {
     glowColor = 0x5ab9ff;
     glbId = 'prop_fuse';
-    targetMax = 0.56;
+    targetMax = 0.58;
   } else if (kind === 'audio_tape') {
     glowColor = 0xe87b4a;
     glbId = 'prop_radio';
-    targetMax = 0.6;
+    targetMax = 0.62;
   } else {
     glowColor = 0xffe49e;
     glbId = 'prop_doc';
-    targetMax = 0.58;
+    targetMax = 0.6;
   }
 
-  // Subtle beacon ring so collectibles read cleanly in dark horror lighting
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.32, 0.39, 20),
     new THREE.MeshBasicMaterial({
       color: glowColor,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.65,
       side: THREE.DoubleSide,
     }),
   );
@@ -545,7 +560,7 @@ export function buildWorldItemModel(kind: ItemKind): THREE.Group {
     castShadow: false,
     receiveShadow: true,
     emissiveHex: glowColor,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.28,
   }).then((loaded) => {
     if (!loaded) return;
     loaded.object.position.y = 0.14;
@@ -560,18 +575,25 @@ export function buildDualSwitchPedestal(): {
   lightMat: THREE.MeshStandardMaterial;
 } {
   const group = new THREE.Group();
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(0.65, 1.1, 0.55),
-    new THREE.MeshStandardMaterial({ color: '#283036', roughness: 0.5, metalness: 0.65 }),
-  );
-  base.position.y = 0.55;
   const lightMat = new THREE.MeshStandardMaterial({
     color: '#d9483b',
     emissive: '#b83227',
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.9,
+    roughness: 0.2,
   });
-  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.12, 14), lightMat);
-  btn.position.y = 1.14;
-  group.add(base, btn);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), lightMat);
+  beacon.position.y = 1.48;
+  group.add(beacon);
+
+  // Real CC0 sci-fi console pedestal (no BoxGeometry!)
+  void spawnGlbInstance('prop_console', {
+    targetHeight: 1.38,
+    castShadow: true,
+    receiveShadow: true,
+  }).then((loaded) => {
+    if (!loaded) return;
+    group.add(loaded.object);
+  });
+
   return { group, lightMat };
 }

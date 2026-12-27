@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { MAPS, WallBox } from '../shared/maps';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { MAPS } from '../shared/maps';
 import {
   ControlSettings,
   DoorState,
@@ -12,9 +18,11 @@ import {
   RoomStateSnapshot,
   ScaryEventPayload,
 } from '../shared/types';
+import { buildVolumetricBeam, HorrorPostShader } from './atmosphere';
 import { HorrorAudioEngine } from './audio';
-import { preloadAllModels } from './glbLoader';
+import { preloadAllModels, spawnGlbInstance } from './glbLoader';
 import { buildHorrorMap, BuiltMap } from './mapBuilder';
+import { disposeRealPbrLibrary, setPbrAnisotropy } from './pbrLibrary';
 import {
   buildDoorModel,
   buildDualSwitchPedestal,
@@ -108,6 +116,14 @@ export class NightfallEngine {
   private builtMap: BuiltMap | null = null;
   private dynamicGroup = new THREE.Group();
 
+  // Post-processing & volumetric beam
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private horrorPass: ShaderPass | null = null;
+  private fpBeam: ReturnType<typeof buildVolumetricBeam>;
+  private envTex: THREE.Texture | null = null;
+  private dangerSmooth = 0;
+
   // First-person held flashlight & visible feet/hands
   private fpGroup = new THREE.Group();
   private fpFlashlight: THREE.SpotLight;
@@ -194,9 +210,10 @@ export class NightfallEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && settings.graphics !== 'LOW';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    setPbrAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.applyGraphicsPreset(settings);
 
     const w = Math.max(1, container.clientWidth);
@@ -207,21 +224,65 @@ export class NightfallEngine {
 
     this.scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    pmrem.compileEquirectangularShader();
+    // Instant fallback environment while real Poly Haven night HDRI loads
+    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.72;
+    new RGBELoader().load(
+      '/hdri/night.hdr',
+      (hdr) => {
+        if (this.disposed) {
+          hdr.dispose();
+          pmrem.dispose();
+          return;
+        }
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        const rt = pmrem.fromEquirectangular(hdr);
+        this.envTex?.dispose();
+        this.envTex = rt.texture;
+        this.scene.environment = this.envTex;
+        this.scene.environmentIntensity = 1.15;
+        hdr.dispose();
+        pmrem.dispose();
+      },
+      undefined,
+      () => pmrem.dispose(),
+    );
 
-    this.camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 160);
+    this.camera = new THREE.PerspectiveCamera(72, w / h, 0.1, 185);
     this.scene.add(this.camera);
     this.scene.add(this.dynamicGroup);
 
+    // Real-time cinema post-processing (Bloom + Filmic Grade + Vignette + 35mm Grain)
+    if (!this.isSoftwareGl) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.52, 0.78);
+      this.composer.addPass(this.bloomPass);
+      this.horrorPass = new ShaderPass(HorrorPostShader);
+      this.composer.addPass(this.horrorPass);
+      this.composer.addPass(new OutputPass());
+    }
+
     this.textures = createProceduralTextures(this.renderer);
 
-    // First-person held hand & flashlight viewmodel
-    this.fpFlashlight = new THREE.SpotLight(0xfff1d1, 24, 34, Math.PI / 5.2, 0.58, 1.45);
+    // First-person held hand & realistic warm-LED flashlight with dynamic shadows on HIGH/ULTRA
+    this.fpFlashlight = new THREE.SpotLight(0xffeccf, 34, 42, Math.PI / 5.0, 0.65, 1.35);
     this.fpFlashlight.position.set(0.28, -0.22, -0.15);
+    this.fpFlashlight.castShadow =
+      !this.isSoftwareGl && (settings.graphics === 'HIGH' || settings.graphics === 'ULTRA');
+    this.fpFlashlight.shadow.mapSize.width = 1024;
+    this.fpFlashlight.shadow.mapSize.height = 1024;
+    this.fpFlashlight.shadow.bias = -0.0005;
+    this.fpFlashlight.shadow.normalBias = 0.02;
     this.fpFlashTarget.position.set(0.15, -0.1, -12);
     this.camera.add(this.fpFlashlight, this.fpFlashTarget);
     this.fpFlashlight.target = this.fpFlashTarget;
+
+    // Soft volumetric dust cone cutting through night fog
+    this.fpBeam = buildVolumetricBeam();
+    this.fpGroup.add(this.fpBeam.mesh);
 
     this.buildFirstPersonViewmodel();
     this.camera.add(this.fpGroup);
@@ -257,46 +318,89 @@ export class NightfallEngine {
       color: '#2e3835',
       roughness: 0.85,
     });
+    const cuffMat = new THREE.MeshStandardMaterial({
+      color: '#1f2624',
+      roughness: 0.78,
+    });
     const gloveMat = new THREE.MeshStandardMaterial({
-      color: '#1b1d1f',
-      roughness: 0.65,
-      metalness: 0.2,
-    });
-    const torchMat = new THREE.MeshStandardMaterial({
-      color: '#1f2326',
-      roughness: 0.32,
-      metalness: 0.78,
+      color: '#1a1d20',
+      roughness: 0.58,
+      metalness: 0.18,
     });
 
-    // Right arm holding flashlight
-    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.46), sleeveMat);
-    rightArm.position.set(0.32, -0.28, -0.34);
-    rightArm.rotation.set(0.18, -0.15, 0);
+    // Sculpted rounded right forearm & gloved hand (no BoxGeometry bricks!)
+    const rightForearm = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.056, 0.34, 8, 14),
+      sleeveMat,
+    );
+    rightForearm.position.set(0.32, -0.3, -0.32);
+    rightForearm.rotation.set(Math.PI / 2 - 0.18, 0, -0.18);
 
-    const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.14), gloveMat);
-    rightHand.position.set(0.28, -0.23, -0.52);
+    const rightCuff = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.058, 0.06, 14),
+      cuffMat,
+    );
+    rightCuff.position.set(0.285, -0.255, -0.475);
+    rightCuff.rotation.set(Math.PI / 2 - 0.14, 0, -0.14);
 
-    const torchBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.26, 12), torchMat);
-    torchBody.rotation.x = Math.PI / 2;
-    torchBody.position.set(0.28, -0.21, -0.58);
+    const rightHand = new THREE.Mesh(
+      new THREE.SphereGeometry(0.068, 14, 12),
+      gloveMat,
+    );
+    rightHand.scale.set(0.95, 0.82, 1.15);
+    rightHand.position.set(0.28, -0.23, -0.53);
 
-    const torchHead = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.034, 0.08, 12), torchMat);
-    torchHead.rotation.x = Math.PI / 2;
-    torchHead.position.set(0.28, -0.21, -0.71);
+    const rightThumb = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.02, 0.05, 6, 10),
+      gloveMat,
+    );
+    rightThumb.position.set(0.235, -0.195, -0.555);
+    rightThumb.rotation.set(0.55, 0.35, 0.45);
 
+    // Subtle emissive lens disc aligned with flashlight beam
     const lens = new THREE.Mesh(
-      new THREE.CircleGeometry(0.038, 12),
+      new THREE.CircleGeometry(0.042, 16),
       new THREE.MeshBasicMaterial({ color: '#fff3cc' }),
     );
-    lens.position.set(0.28, -0.21, -0.752);
+    lens.position.set(0.28, -0.205, -0.76);
     lens.rotation.y = Math.PI;
 
-    // Left arm faintly visible at edge for immersion
-    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.4), sleeveMat);
-    leftArm.position.set(-0.36, -0.36, -0.28);
-    leftArm.rotation.set(0.25, 0.22, 0);
+    // Load real CC0 Flashlight / Torch GLB model into right hand
+    void spawnGlbInstance('prop_flashlight', {
+      targetMaxDim: 0.38,
+      rotX: -Math.PI / 2,
+      castShadow: false,
+      receiveShadow: false,
+    }).then((loaded) => {
+      if (!loaded || this.disposed) return;
+      loaded.object.position.set(0.28, -0.22, -0.58);
+      this.fpGroup.add(loaded.object);
+    });
 
-    this.fpGroup.add(rightArm, rightHand, torchBody, torchHead, lens, leftArm);
+    // Sculpted rounded left forearm faintly visible for natural posture
+    const leftForearm = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.052, 0.3, 8, 14),
+      sleeveMat,
+    );
+    leftForearm.position.set(-0.36, -0.37, -0.28);
+    leftForearm.rotation.set(Math.PI / 2 - 0.24, 0, 0.24);
+
+    const leftHand = new THREE.Mesh(
+      new THREE.SphereGeometry(0.06, 12, 10),
+      gloveMat,
+    );
+    leftHand.scale.set(0.95, 0.8, 1.1);
+    leftHand.position.set(-0.315, -0.315, -0.45);
+
+    this.fpGroup.add(
+      rightForearm,
+      rightCuff,
+      rightHand,
+      rightThumb,
+      lens,
+      leftForearm,
+      leftHand,
+    );
   }
 
   applyGraphicsPreset(settings: ControlSettings) {
@@ -315,6 +419,14 @@ export class NightfallEngine {
     };
     this.renderer.setPixelRatio(dprMap[settings.graphics] || 1.25);
     this.renderer.shadowMap.enabled = settings.graphics !== 'LOW';
+    if (this.fpFlashlight) {
+      this.fpFlashlight.castShadow =
+        settings.graphics === 'HIGH' || settings.graphics === 'ULTRA';
+    }
+    if (this.bloomPass) {
+      this.bloomPass.enabled = settings.graphics !== 'LOW';
+      this.bloomPass.strength = settings.graphics === 'ULTRA' ? 0.42 : 0.32;
+    }
   }
 
   loadMap(mapId: MapId) {
@@ -752,6 +864,8 @@ export class NightfallEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer?.setSize(w, h);
+    this.bloomPass?.setSize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -868,7 +982,15 @@ export class NightfallEngine {
     }
 
     this.updateScene(dt, now);
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.settings.graphics !== 'LOW') {
+      if (this.horrorPass) {
+        this.horrorPass.uniforms.uTime.value = now * 0.001;
+        this.horrorPass.uniforms.uDanger.value = this.dangerSmooth;
+      }
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.loop);
@@ -890,12 +1012,25 @@ export class NightfallEngine {
           ? fl.baseIntensity * 0.08
           : fl.baseIntensity * flicker;
       }
-      // Subtle water shimmer in Poolrooms
+      // Subtle animated water ripples & shimmer in Poolrooms
       if (this.builtMap.waterMesh) {
         this.builtMap.waterMesh.position.y =
           (MAPS.poolrooms.waterLevel ?? 0.28) + Math.sin(t * 1.4) * 0.018;
       }
+      if (this.builtMap.waterNormal) {
+        this.builtMap.waterNormal.offset.x = (t * 0.035) % 1;
+        this.builtMap.waterNormal.offset.y = (t * 0.022) % 1;
+      }
+      this.builtMap.skyDome?.update(t);
+      this.builtMap.groundMist?.update(dt, t);
+      this.builtMap.airParticles.update(
+        dt,
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+      );
     }
+    this.fpBeam.update(t);
 
     // Gently float world collectibles
     for (const [, mesh] of this.itemMeshes) {
@@ -1014,8 +1149,9 @@ export class NightfallEngine {
     }
     const lowFlicker =
       this.battery > 0 && this.battery < 18 && Math.sin(t * 28) > 0.6 ? 0.25 : 1;
-    this.fpFlashlight.intensity =
-      this.flashlightOn && this.battery > 0 ? 24 * lowFlicker : 0;
+    const beamFactor = this.flashlightOn && this.battery > 0 ? lowFlicker : 0;
+    this.fpFlashlight.intensity = 34 * beamFactor;
+    this.fpBeam.setIntensity(beamFactor);
 
     // Camera transform + shake
     this.shakeAmp = THREE.MathUtils.damp(this.shakeAmp, 0, 7, dt);
@@ -1072,6 +1208,7 @@ export class NightfallEngine {
       }
     }
 
+    this.dangerSmooth = THREE.MathUtils.damp(this.dangerSmooth, dangerLevel, 5, dt);
     this.audio.updateHeartbeat(dangerLevel, nowMs);
 
     // Network position sync (12 Hz)
@@ -1134,7 +1271,11 @@ export class NightfallEngine {
     window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('pointerup', this.handlePointerUp);
     this.exitPointerLock();
+    this.fpBeam.dispose();
     if (this.builtMap) this.builtMap.dispose();
+    this.envTex?.dispose();
+    this.composer?.dispose();
+    disposeRealPbrLibrary();
     this.textures.dispose();
     this.audio.dispose();
     this.renderer.dispose();

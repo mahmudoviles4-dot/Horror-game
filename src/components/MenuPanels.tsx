@@ -604,7 +604,7 @@ export const MenuPanels: React.FC<MenuPanelsProps> = ({
                   Texnologiyalar: Three.js WebGL PBR · GLTF/GLB Skinned 3D Modellar · Node.js + WebSocket Authoritative Server · WebRTC Proximity Voice Chat · Procedural 3D Spatial Audio.
                 </div>
                 <div className="mt-2 text-xs text-[#6f7882]">
-                  3D modellar manbalari: Three.js (MIT — Soldier), Quaternius (CC0 — jihozlar, daraxtlar, Spider), Grab3D va OpenGameArt / oosawak cc0-monsters (CC0 — horror maxluqlar va haykal), Khronos glTF-Sample-Assets (CesiumMilkTruck).
+                  3D modellar va teksturalar: Three.js (MIT — Soldier), Quaternius (CC0 — Houses, Buildings, Survival, Nature, Modular Sci-Fi, Dungeon, Interior, Spider), Grab3D / OpenGameArt (CC0 — maxluqlar), Khronos (CesiumMilkTruck), Poly Haven (CC0 — 1K fotoskanerlangan PBR teksturalar va tungi HDRI).
                 </div>
               </div>
 
