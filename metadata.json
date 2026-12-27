@@ -1,0 +1,6 @@
+{
+  "name": "NIGHTFALL: OXIRGI SIGNAL",
+  "description": "4 kishilik haqiqiy online multiplayer 3D first-person horror survival o'yini — 1998-yil maxfiy tadqiqot markazi siri.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

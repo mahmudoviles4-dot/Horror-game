@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-obsidian: #080a0c;
+  --color-slate-panel: #101418;
+  --color-ash: #1c2228;
+  --color-bone: #e5e2dc;
+  --color-muted-ash: #8c959e;
+  --color-signal-amber: #d9822b;
+  --color-blood-red: #b83227;
+  --color-cold-steel: #4a6b7d;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #080a0c;
+    color: #e5e2dc;
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom hairline scrollbars for lobby/settings modals */
+.nf-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.nf-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+.nf-scroll::-webkit-scrollbar-thumb {
+  background: rgba(217, 130, 43, 0.4);
+  border-radius: 999px;
+}
+
+/* Vignette / damage / jumpscare overlays (compositor-only, no backdrop-filter over WebGL) */
+.nf-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    rgba(4, 6, 8, 0.55) 82%,
+    rgba(2, 3, 5, 0.9) 100%
+  );
+}
+
+.nf-blood-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 35%,
+    rgba(130, 18, 12, 0.48) 80%,
+    rgba(90, 6, 6, 0.85) 100%
+  );
+}
+
+.nf-film-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+  background-size: 4px 4px;
+}
+
+.nf-touch-none {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Landscape orientation hint on portrait mobile */
+@media (orientation: portrait) and (max-width: 767px) {
+  .nf-portrait-guard {
+    display: flex;
+  }
+}
+@media (orientation: landscape), (min-width: 768px) {
+  .nf-portrait-guard {
+    display: none;
+  }
+}

@@ -1,11 +1,29 @@
-<div align="center">
+# NIGHTFALL: OXIRGI SIGNAL
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+4 kishilik haqiqiy online multiplayer 3D first-person horror survival o'yini.
 
-  <h1>Built with AI Studio</h2>
+## Texnologiyalar
+- **Frontend**: React 19, TypeScript, Tailwind CSS v4, Three.js WebGL PBR
+- **Multiplayer Server**: Node.js + Express + `ws` WebSocket (authoritative room & Monster AI simulation)
+- **Ovozli chat**: WebRTC Proximity Voice Chat + Walkie-Talkie rejimi (WebSocket signaling)
+- **Audio**: 100% protsessual 3D Spatial Web Audio API (tashqi `.mp3` fayllarsiz)
+- **Grafika**: Protsessual PBR teksturalar, `RoomEnvironment`, soyalar, tuman, `LOW / MEDIUM / HIGH / ULTRA` sozlamalar
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Ishga tushirish
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+```bash
+npm install
+npm run dev
+```
 
-</div>
+Brauzerda oching: `http://localhost:3000`
+
+## Production Build va Deploy
+
+```bash
+npm run build
+npm start
+```
+
+Server avtomatik ravishda HTTP va WebSocket (`/ws`) ni bitta portda (`PORT` yoki `3000`) ishga tushiradi.
+Loyihani to'liq ZIP sifatida yuklab olish uchun o'yin ichidagi **CREDITS** bo'limidagi tugmani bosing yoki `/api/download-project` manziliga kiring.
